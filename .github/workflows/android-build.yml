@@ -1,0 +1,76 @@
+
+name: Sachio Floating Notification Studio
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Find ZIP Project
+        id: findzip
+        shell: bash
+        run: |
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ZIP project tidak ditemukan!"
+            exit 1
+          fi
+
+          echo "archive=$ZIP_FILE" >> "$GITHUB_OUTPUT"
+          echo "Ditemukan: $ZIP_FILE"
+
+      - name: Extract Android Project
+        run: |
+          mkdir -p extracted
+          unzip -q "${{ steps.findzip.outputs.archive }}" -d extracted
+
+          echo "Isi project:"
+          find extracted -maxdepth 3 -type f | head -100
+
+      - name: Locate Gradle Project
+        id: project
+        shell: bash
+        run: |
+          WRAPPER=$(find extracted -type f -name gradlew | head -n 1)
+
+          if [ -z "$WRAPPER" ]; then
+            echo "gradlew tidak ditemukan dalam ZIP!"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$WRAPPER")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+          chmod +x "$WRAPPER"
+
+      - name: Build Debug APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sachio-Floating-Notification-Studio-APK
+          path: |
+            extracted/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
